@@ -1,59 +1,58 @@
 #include "stm32f10x.h"                  // Device header
 #include "Delay.h"
-#include "LED.h"
-#include "IC.h"
 #include "key.h"
 #include "OLED.h"
-#include "NRF24L01.h"
-#include "TIMER.h"
+#include "MyCAN.h"
 
-uint32_t Last_liquid_freq;
-uint32_t Liquid_freq;
-uint8_t  Drops_per_minute;
+uint8_t Key_num = 0;
 
+uint32_t Send_ID = 0x111;
+uint8_t Send_Length = 2;
+uint8_t Send_Data[8] = {0x12, 0x34};
+
+uint32_t Receive_ID;
+uint8_t Receive_Length;
+uint8_t Receive_Data[8];
 int main(void)
 {
 	Key_Init();
-	LED_Init();
-	NRF24L01_Init();
 	OLED_Init();
-	IC_Init();
-	Timer_Init();
-	
+	MyCAN_Init();
+
+
+	OLED_ShowString(0, 0, "TxID:", OLED_6X8);
+	OLED_ShowString(0, 10, "RxID:", OLED_6X8);
+	OLED_ShowString(0, 20, "TxLength:", OLED_6X8);
+	OLED_ShowString(0, 30, "RxLength:", OLED_6X8);
+	OLED_ShowString(0, 40, "TxData:", OLED_6X8);
+	OLED_ShowString(0, 50, "RxData:", OLED_6X8);
 	while (1)
 	{
-		NRF24L01_TxPacket[0] = Drops_per_minute;
-		if(Key_GetNum() == 1)
+		Key_num = Key_GetNum();
+		if(Key_num == 1)
 		{
-			NRF24L01_TxPacket[1] = 1;
-		}
-		else
-		{
-			NRF24L01_TxPacket[1] = 0;	
+			Send_Data[0]++;
+			Send_Data[1]++;
+			MyCAN_Transmit(Send_ID, Send_Length, Send_Data);
 		}
 		
-		Delay_ms(30);
-		NRF24L01_Send();
+
+		if(MyCAN_ReceiveFlag())
+		{
+			MyCAN_Receive(&Receive_ID, &Receive_Length, Receive_Data);
+		}
+
+		OLED_ShowHexNum(56, 0, Send_ID, 3, OLED_6X8);
+		OLED_ShowHexNum(56, 10, Receive_ID, 3, OLED_6X8);
+		OLED_ShowHexNum(56, 20, Send_Length, 1, OLED_6X8);
+		OLED_ShowHexNum(56, 30, Receive_Length, 1, OLED_6X8);
+		OLED_ShowHexNum(56, 40, Send_Data[0], 2, OLED_6X8);
+		OLED_ShowHexNum(74, 40, Send_Data[1], 2, OLED_6X8);
+		OLED_ShowHexNum(56, 50, Receive_Data[0], 2, OLED_6X8);
+		OLED_ShowHexNum(74, 50, Receive_Data[1], 2, OLED_6X8);
+		OLED_Update();
 	}
 }
 
-//使用TIM2作为1秒的定时器
-void TIM2_IRQHandler(void)
-{
-	if (TIM_GetITStatus(TIM2, TIM_IT_Update) == SET)
-	{
-		if(IC_IsSignalPresent() == 0)			//没有信号, 就将当前频率赋值为0
-        {
-            Liquid_freq = 0;  
-        }
-        else									//有信号, 才获取频率
-        {
-            Last_liquid_freq = Liquid_freq;
-            Liquid_freq = IC_GetFreq();
-        }
-        Drops_per_minute = Liquid_freq * 60;	//滴速(每分钟多少滴)
-		
-		TIM_ClearITPendingBit(TIM2, TIM_IT_Update);
-	}
-}
+
 
